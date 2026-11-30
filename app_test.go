@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/fujiwara/mqbridge"
+	"github.com/sacloud/sacloud-sdk-go/api/simplemq/apis/v1/message"
 	smqmock "github.com/sacloud/sakumock/simplemq"
-	"github.com/sacloud/simplemq-api-go/apis/v1/message"
 )
 
 const testAPIKey = "test-api-key"

@@ -102,7 +102,7 @@ go fmt ./...
 | `github.com/sacloud/sakumock` | SimpleMQ mock server for testing |
 | `github.com/fujiwara/sloghandler` | Structured log handler (colored text with source) |
 | `github.com/rabbitmq/amqp091-go` | RabbitMQ AMQP client |
-| `github.com/sacloud/simplemq-api-go` | SimpleMQ API client |
+| `github.com/sacloud/sacloud-sdk-go` | SimpleMQ API client (`api/simplemq`) |
 | `github.com/fujiwara/sakura-secrets-cli` | Jsonnet `secret()` native function (SAKURA Cloud Secret Manager) |
 | `github.com/shogo82148/go-retry/v2` | Retry policy for queue publishes |
 | `go.opentelemetry.io/otel` | OpenTelemetry API, SDK, exporters (metrics + traces) |
