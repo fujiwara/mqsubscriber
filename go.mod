@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/alecthomas/kong v1.17.0
 	github.com/fujiwara/jsonnet-armed v0.1.1
-	github.com/fujiwara/mqbridge v0.5.0
+	github.com/fujiwara/mqbridge v0.5.1
 	github.com/fujiwara/sakura-secrets-cli v0.4.0
 	github.com/fujiwara/sloghandler v0.1.0
 	github.com/fujiwara/sloghandler/otelmetrics v0.1.0
@@ -59,11 +59,6 @@ require (
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/ogen-go/ogen v1.26.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
-	github.com/sacloud/api-client-go v0.3.6 // indirect
-	github.com/sacloud/go-http v0.1.10 // indirect
-	github.com/sacloud/packages-go v0.1.1 // indirect
-	github.com/sacloud/saclient-go v0.4.1 // indirect
-	github.com/sacloud/simplemq-api-go v0.5.2 // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/shopspring/decimal v1.6.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
