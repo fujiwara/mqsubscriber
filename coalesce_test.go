@@ -116,13 +116,14 @@ func TestCoalescerAbandonOnShutdown(t *testing.T) {
 	}
 }
 
-func TestTotalMaxConcurrencyCoalesce(t *testing.T) {
+func TestTotalMaxConcurrency(t *testing.T) {
 	cfg := &Config{Handlers: []HandlerConfig{
 		{MaxConcurrency: 2},
 		{MaxConcurrency: 1, CoalesceOnFull: true}, // +2: the pending message and its successor
+		{MaxConcurrency: 3, RejectOnFull: true},   // +1: the message to reject
 	}}
-	if got := totalMaxConcurrency(cfg); got != 5 {
-		t.Errorf("expected prefetch 5, got %d", got)
+	if got := totalMaxConcurrency(cfg); got != 9 {
+		t.Errorf("expected prefetch 9, got %d", got)
 	}
 }
 

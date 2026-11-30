@@ -101,14 +101,18 @@ func newQueueClients(cfg *Config) (reqQueue QueueClient, resQueue QueueClient, e
 }
 
 // totalMaxConcurrency returns the sum of max_concurrency across all handlers,
-// used as the RabbitMQ prefetch count. Handlers with coalesce_on_full count two
-// more: one for the pending message held unacked, and one to receive the
-// message that supersedes it.
+// used as the RabbitMQ prefetch count, plus extra slots for handlers that must
+// receive a message while all their slots hold unacked ones:
+// reject_on_full counts one more (the message to reject), coalesce_on_full
+// counts two more (the pending message held unacked and the one superseding it).
 func totalMaxConcurrency(cfg *Config) int {
 	total := 0
 	for _, h := range cfg.Handlers {
 		total += h.GetMaxConcurrency()
-		if h.CoalesceOnFull {
+		switch {
+		case h.RejectOnFull:
+			total++
+		case h.CoalesceOnFull:
 			total += 2
 		}
 	}

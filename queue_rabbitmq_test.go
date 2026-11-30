@@ -313,3 +313,63 @@ func TestRabbitMQCoalesceOnFull(t *testing.T) {
 		t.Errorf("expected request queue to be empty, got %d remaining", n)
 	}
 }
+
+func TestRabbitMQRejectOnFull(t *testing.T) {
+	url := requireRabbitMQ(t)
+
+	reqExchange := uniqueName("req-exchange")
+	reqQueue := uniqueName("req-rmq-reject")
+	resQueue := uniqueName("res-rmq-reject")
+	out := filepath.Join(t.TempDir(), "out")
+
+	cfg := newTestRMQConfig(url, reqQueue, resQueue, reqExchange, []string{"slow"}, []HandlerConfig{
+		{
+			Name:           "slow",
+			Match:          map[string]string{"rabbitmq.routing_key": "slow"},
+			Command:        []string{"sh", "-c", `cat >> "$OUT"; echo >> "$OUT"; sleep 1`},
+			Timeout:        "5s",
+			Blocking:       false,
+			MaxConcurrency: 1,
+			RejectOnFull:   true,
+			Env:            map[string]string{"OUT": out},
+		},
+	})
+	cfg.DropUnmatched = true
+
+	app, err := New(t.Context(), cfg)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+
+	appCtx, appCancel := context.WithCancel(t.Context())
+	defer appCancel()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		app.Run(appCtx)
+	}()
+	time.Sleep(500 * time.Millisecond)
+
+	// second and third arrive while first is running and must be rejected.
+	for _, body := range []string{"first", "second", "third"} {
+		publishToRabbitMQ(t, url, reqExchange, "slow", []byte(body), nil)
+	}
+
+	waitForFileContent(t, out, "first\n", 20*time.Second)
+	// Leave time for a wrongly queued message to start after first finishes.
+	time.Sleep(2 * time.Second)
+	appCancel()
+	<-done
+
+	got, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatalf("failed to read output: %v", err)
+	}
+	if want := "first\n"; string(got) != want {
+		t.Errorf("expected only the first message to be processed: got %q, want %q", got, want)
+	}
+	if n := rabbitMQQueueDepth(t, url, reqQueue); n != 0 {
+		t.Errorf("expected request queue to be empty (rejected messages acked), got %d remaining", n)
+	}
+}
