@@ -101,11 +101,16 @@ func newQueueClients(cfg *Config) (reqQueue QueueClient, resQueue QueueClient, e
 }
 
 // totalMaxConcurrency returns the sum of max_concurrency across all handlers,
-// used as the RabbitMQ prefetch count.
+// used as the RabbitMQ prefetch count. Handlers with coalesce_on_full count two
+// more: one for the pending message held unacked, and one to receive the
+// message that supersedes it.
 func totalMaxConcurrency(cfg *Config) int {
 	total := 0
 	for _, h := range cfg.Handlers {
 		total += h.GetMaxConcurrency()
+		if h.CoalesceOnFull {
+			total += 2
+		}
 	}
 	return total
 }
@@ -251,6 +256,8 @@ func (a *App) poll(ctx context.Context) (int, error) {
 
 	if handler.blocking {
 		a.handleMessage(msgCtx, handler, qmsg)
+	} else if handler.coalescer != nil {
+		a.dispatchCoalesced(ctx, msgCtx, handler, qmsg)
 	} else {
 		// Acquire semaphore before spawning goroutine.
 		// Blocks until a slot is free; returns ErrSlotFull immediately if reject_on_full is set
@@ -268,6 +275,46 @@ func (a *App) poll(ctx context.Context) (int, error) {
 		})
 	}
 	return 1, nil
+}
+
+// dispatchCoalesced dispatches a message to a coalesce_on_full handler.
+// If a slot is free the message is processed in a goroutine. Otherwise it is
+// held (unacked) as the single pending message, superseding (acking) any older
+// pending one; the goroutine that frees a slot processes it next.
+// ctx is the cancellable context used to detect shutdown.
+func (a *App) dispatchCoalesced(ctx, msgCtx context.Context, handler *Handler, qmsg *QueueMessage) {
+	item := &coalesceItem{ctx: msgCtx, qmsg: qmsg}
+	if a.config.BackendType() == BackendSimpleMQ {
+		// SimpleMQ redelivers unacked messages after the visibility timeout
+		// with the same ID. RabbitMQ delivery tags are per-channel and are
+		// not redelivered while the channel is alive, so they are not used.
+		item.key = qmsg.ID
+	}
+	res, superseded := handler.coalescer.offer(item)
+	switch res {
+	case coalesceDuplicate:
+		handler.logger.DebugContext(msgCtx, "message is already being processed, ignoring redelivery")
+	case coalesceHeld:
+		handler.logger.InfoContext(msgCtx, "handler at max_concurrency, holding message as pending",
+			"max_concurrency", handler.maxConcurrency)
+		if superseded != nil {
+			handler.logger.InfoContext(superseded.ctx, "pending message superseded by a newer one, dropping")
+			a.metrics.messagesCoalesced.Add(superseded.ctx, 1, metric.WithAttributeSet(handler.attrs))
+			a.ackMessage(superseded.ctx, superseded.qmsg)
+		}
+	case coalesceStart:
+		a.wg.Go(func() {
+			for cur := item; cur != nil; {
+				a.handleMessage(cur.ctx, handler, cur.qmsg)
+				var abandoned *coalesceItem
+				cur, abandoned = handler.coalescer.next(cur, ctx.Err() != nil)
+				if abandoned != nil {
+					// Left unacked so that it is redelivered after restart.
+					handler.logger.WarnContext(abandoned.ctx, "shutting down, pending message left unprocessed")
+				}
+			}
+		})
+	}
 }
 
 // rejectFullMessage handles a message when the handler is at max_concurrency

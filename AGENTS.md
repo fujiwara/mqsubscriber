@@ -25,6 +25,7 @@ go fmt ./...
 - `queue_rabbitmq.go` — RabbitMQ QueueClient implementations (RabbitMQReceiver, RabbitMQPublisher)
 - `app.go` — App struct, main loop (poll-based for SimpleMQ, push-based for RabbitMQ), message dispatch (blocking/non-blocking), graceful shutdown
 - `handler.go` — Handler matching (exact header match), command execution, semaphore concurrency control
+- `coalesce.go` — `coalescer` (keep-latest pending slot for `coalesce_on_full` handlers)
 - `circuit_breaker.go` — CircuitBreaker struct (per-message error tracking with expirable LRU), messageKey helper
 - `config.go` — Config structs, Jsonnet loading via `jsonnet-armed`, validation, default constants, backend type detection
 - `publish.go` — `PublishCmd` subcommand, `newRequestPublisher` helper, header parsing
@@ -56,6 +57,7 @@ go fmt ./...
 - `HandlerConfig.LogHeaderFields` is `[]string` — message header keys to include in log as `header.<key>` attributes. Missing headers are silently skipped
 - `HandlerConfig.LogBodyFields` is `[]string` — top-level JSON fields to extract from message body and include in log. Body is only parsed when this is set; parse failure logs a warning
 - `HandlerConfig.RejectOnFull` is `bool` (defaults to false, non-blocking only) — when true and `max_concurrency` is reached, the message is rejected immediately without waiting for a slot. Disposition follows top-level `drop_unmatched` (true → ack/drop, false → nack). Validation rejects `reject_on_full: true` combined with `blocking: true`. Per-handler `mqsubscriber.messages.rejected` counter tracks rejections
+- `HandlerConfig.CoalesceOnFull` is `bool` (defaults to false, non-blocking + `response: false` only, mutually exclusive with `reject_on_full`) — when true and `max_concurrency` is reached, the message is held unacked as the single pending message; a newer message supersedes (acks) the older pending one. The goroutine that finishes a run takes the pending message under the same lock that releases the slot (`coalescer.next`), so no message is missed. Implemented by `coalescer` in `coalesce.go` (used instead of the semaphore). On shutdown the pending message is abandoned unacked. SimpleMQ redeliveries of running/pending messages are deduplicated by `QueueMessage.ID`; RabbitMQ delivery tags are not used as keys (per-channel, reused after reconnect). Per-handler `mqsubscriber.messages.coalesced` counter tracks superseded messages
 - `HandlerConfig.CircuitBreaker` is `*CircuitBreakerConfig` — when set, drops (acks) messages after `max_errors` consecutive failures for the same message. Only valid for fire-and-forget handlers (`response: false`). Uses `hashicorp/golang-lru/v2/expirable` for TTL-based entry expiry. Message identity: SimpleMQ uses `QueueMessage.ID` (stable); RabbitMQ uses `rabbitmq.message_id` header (requires publisher to set `MessageId`). `DefaultCircuitBreakerMaxEntries` (1024) caps tracked message keys per handler
 - `Config.MaxResponseChain` is `int` (default 0) — number of allowed response chain hops. 0 means responses routed back as requests are dropped. N allows up to N chain hops
 - `Config.DropUnmatched` is `bool` (default false) — when false, messages matching no handler are nacked (SimpleMQ: redelivered after visibility timeout; RabbitMQ: nack without requeue). When true, unmatched messages are acked (deleted)
@@ -77,7 +79,7 @@ go fmt ./...
 - **Command stderr**: Logged at Info level (not Warn) because commands must use stderr for logging since stdout is captured as response body.
 - **OpenTelemetry**: Metrics and traces are enabled when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Service name is `mqsubscriber`.
 - **RabbitMQ reconnection**: Exponential backoff (initial 1s, max 30s), same pattern as mqbridge.
-- **RabbitMQ prefetch**: Set to the sum of all handlers' `max_concurrency` to prevent over-fetching.
+- **RabbitMQ prefetch**: Set to the sum of all handlers' `max_concurrency` (plus two per `coalesce_on_full` handler: its unacked pending message and the message superseding it) to prevent over-fetching.
 - **Non-RPC response routing**: `buildResponse` removes `rabbitmq.exchange`/`rabbitmq.routing_key` from non-RPC responses so the publisher uses the configured response queue instead of routing back to the request exchange.
 - **Response chain guard**: `buildResponse` increments `mqsubscriber.responded` header on every response. `poll()` checks this counter against `max_response_chain` before dispatching — messages exceeding the limit are warn-logged and ack-dropped. Default limit is 0 (no chaining).
 - **Circuit breaker**: Per-handler `CircuitBreaker` tracks error counts per message key using `expirable.LRU` (thread-safe, TTL-based eviction). On fire-and-forget failure, `shouldCircuitBreak` increments the count and returns true at threshold — the message is acked (dropped) instead of nacked. On success, `clearCircuitBreaker` removes the entry. In-memory only; counts reset on process restart.

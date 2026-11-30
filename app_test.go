@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -953,6 +954,78 @@ func TestRejectOnFullNack(t *testing.T) {
 	recvOK, ok := res.(*message.ReceiveMessageOK)
 	if !ok || len(recvOK.Messages) == 0 {
 		t.Error("expected rejected message to remain in queue (nacked, not dropped)")
+	}
+}
+
+func TestCoalesceOnFull(t *testing.T) {
+	srv := localserver.NewTestServer(localserver.Config{
+		APIKey:            testAPIKey,
+		VisibilityTimeout: 300 * time.Millisecond, // shorter than the command, to exercise redelivery
+	})
+	defer srv.Close()
+
+	reqQueue := uniqueName("req-coalesce")
+	resQueue := uniqueName("res-coalesce")
+	out := filepath.Join(t.TempDir(), "out")
+
+	cfg := newTestSMQConfig(srv.TestURL(), reqQueue, resQueue, []HandlerConfig{
+		{
+			Name:           "slow",
+			Match:          map[string]string{"rabbitmq.routing_key": "slow"},
+			Command:        []string{"sh", "-c", `cat >> "$OUT"; echo >> "$OUT"; sleep 1`},
+			Timeout:        "5s",
+			Blocking:       false,
+			MaxConcurrency: 1,
+			CoalesceOnFull: true,
+			Env:            map[string]string{"OUT": out},
+		},
+	})
+
+	app, err := New(t.Context(), cfg)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	client := newTestSMQClient(t, srv.TestURL())
+
+	// All messages are sent before the app starts so they are received in a row.
+	for _, body := range []string{"first", "second", "third"} {
+		sendTestMessage(t, ctx, client, reqQueue, &mqbridge.Message{
+			Body:    []byte(body),
+			Headers: map[string]string{"rabbitmq.routing_key": "slow"},
+		})
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		app.Run(ctx)
+	}()
+
+	// first (1s) then third (1s), plus margin.
+	time.Sleep(3 * time.Second)
+	cancel()
+	<-done
+
+	got, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatalf("failed to read output: %v", err)
+	}
+	if want := "first\nthird\n"; string(got) != want {
+		t.Errorf("expected only the first and the latest message to be processed: got %q, want %q", got, want)
+	}
+
+	res, err := newTestSMQClient(t, srv.TestURL()).ReceiveMessage(t.Context(), message.ReceiveMessageParams{
+		QueueName: message.QueueName(reqQueue),
+	})
+	if err != nil {
+		t.Fatalf("failed to check request queue: %v", err)
+	}
+	if recvOK, ok := res.(*message.ReceiveMessageOK); ok && len(recvOK.Messages) > 0 {
+		t.Errorf("expected request queue to be empty, got %d remaining", len(recvOK.Messages))
 	}
 }
 
