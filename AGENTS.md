@@ -11,8 +11,10 @@ go build ./cmd/mqsubscriber
 # Test (no external services required — uses sakumock/simplemq in-process)
 go test -v -race ./...
 
-# RabbitMQ integration tests (requires Docker)
-go test -v -race -tags integration ./...
+# RabbitMQ tests run when RabbitMQ is reachable at localhost:5672 (or RABBITMQ_URL);
+# otherwise they are skipped locally and fail in CI
+docker run -d --rm -p 127.0.0.1:5672:5672 rabbitmq:4-management
+go test -v -race ./...
 
 # Format (must run before commit)
 go fmt ./...
@@ -32,7 +34,6 @@ go fmt ./...
 - `cli.go` — CLI definition (`kong`), logger setup, `RunCLI()` entry point
 - `otel.go` — OpenTelemetry metrics + traces, W3C Trace Context propagation, `headerCarrier`
 - `trace_log.go` — `slog.Handler` wrapper that injects `trace_id`/`span_id` into log output
-- `secretmanager.go` — SAKURA Cloud Secret Manager native function for Jsonnet `secret()`
 - `version.go` — Version variable for tagpr
 - `cmd/mqsubscriber/main.go` — Minimal main, signal handling
 
@@ -87,7 +88,7 @@ go fmt ./...
 ## Testing
 
 - SimpleMQ tests use `github.com/sacloud/sakumock/simplemq` (in-process SimpleMQ mock, `NewTestServer`) — no external services needed
-- RabbitMQ integration tests use `testcontainers-go` (Docker required) — gated by `//go:build integration` build tag
+- RabbitMQ tests (`queue_rabbitmq_test.go`) connect to `RABBITMQ_URL` (default `amqp://guest:guest@localhost:5672/`) via `requireRabbitMQ` — skipped when unreachable, fatal when `CI` is set. CI provides RabbitMQ as a service container
 - `TestMain` in `app_test.go` calls `setupOTelProviders` so traces are exported when `OTEL_EXPORTER_OTLP_ENDPOINT` is set during `go test`
 - Use `t.Context()` instead of `context.Background()` in tests
 
@@ -102,9 +103,8 @@ go fmt ./...
 | `github.com/fujiwara/sloghandler` | Structured log handler (colored text with source) |
 | `github.com/rabbitmq/amqp091-go` | RabbitMQ AMQP client |
 | `github.com/sacloud/simplemq-api-go` | SimpleMQ API client |
-| `github.com/sacloud/secretmanager-api-go` | SAKURA Cloud Secret Manager client |
+| `github.com/fujiwara/sakura-secrets-cli` | Jsonnet `secret()` native function (SAKURA Cloud Secret Manager) |
 | `github.com/shogo82148/go-retry/v2` | Retry policy for queue publishes |
-| `github.com/testcontainers/testcontainers-go` | RabbitMQ integration tests (Docker) |
 | `go.opentelemetry.io/otel` | OpenTelemetry API, SDK, exporters (metrics + traces) |
 
 ## Release

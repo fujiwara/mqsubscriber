@@ -5,8 +5,8 @@ go 1.26.0
 require (
 	github.com/alecthomas/kong v1.17.0
 	github.com/fujiwara/jsonnet-armed v0.1.1
-	github.com/fujiwara/mqbridge v0.4.3
-	github.com/fujiwara/sakura-secrets-cli v0.3.0
+	github.com/fujiwara/mqbridge v0.5.0
+	github.com/fujiwara/sakura-secrets-cli v0.4.0
 	github.com/fujiwara/sloghandler v0.1.0
 	github.com/fujiwara/sloghandler/otelmetrics v0.1.0
 	github.com/fujiwara/trabbits v0.0.19
@@ -44,6 +44,7 @@ require (
 	github.com/go-faster/yaml v0.4.6 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
+	github.com/goccy/go-yaml v1.19.2 // indirect
 	github.com/gofrs/flock v0.13.2 // indirect
 	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
 	github.com/google/go-jsonnet v0.22.0 // indirect
@@ -63,7 +64,6 @@ require (
 	github.com/sacloud/packages-go v0.1.1 // indirect
 	github.com/sacloud/saclient-go v0.4.1 // indirect
 	github.com/sacloud/sacloud-sdk-go v0.8.0 // indirect
-	github.com/sacloud/secretmanager-api-go v0.4.2 // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/shopspring/decimal v1.6.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
@@ -86,7 +86,6 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261123191846-1e707ab9fbc2 // indirect
 	google.golang.org/grpc v1.85.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
-	gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 	modernc.org/libc v1.79.0 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
