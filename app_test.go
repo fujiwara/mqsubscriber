@@ -5,11 +5,12 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/fujiwara/mqbridge"
-	"github.com/fujiwara/simplemq-cli/localserver"
+	smqmock "github.com/sacloud/sakumock/simplemq"
 	"github.com/sacloud/simplemq-api-go/apis/v1/message"
 )
 
@@ -82,6 +83,20 @@ func receiveTestMessage(t *testing.T, ctx context.Context, client *message.Clien
 	return nil
 }
 
+// waitForFileContent polls the file until its content is at least as long as
+// want or the timeout expires, and returns the content read last.
+func waitForFileContent(t *testing.T, path, want string, timeout time.Duration) string {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		got, _ := os.ReadFile(path)
+		if len(got) >= len(want) || time.Now().After(deadline) {
+			return string(got)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 func uniqueName(prefix string) string {
 	return fmt.Sprintf("%s-%d", prefix, time.Now().UnixNano())
 }
@@ -110,7 +125,7 @@ func newTestSMQConfig(apiURL, reqQueue, resQueue string, handlers []HandlerConfi
 }
 
 func TestBlockingHandler(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-blocking")
@@ -174,7 +189,7 @@ func TestBlockingHandler(t *testing.T) {
 }
 
 func TestNonBlockingHandler(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-nonblocking")
@@ -223,7 +238,7 @@ func TestNonBlockingHandler(t *testing.T) {
 }
 
 func TestNoMatchingHandler(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-nomatch")
@@ -282,7 +297,7 @@ func TestNoMatchingHandler(t *testing.T) {
 
 func TestNoMatchingHandlerNack(t *testing.T) {
 	// Use a short visibility timeout so nacked messages become visible again quickly
-	srv := localserver.NewTestServer(localserver.Config{
+	srv := smqmock.NewTestServer(smqmock.Config{
 		APIKey:            testAPIKey,
 		VisibilityTimeout: 500 * time.Millisecond,
 	})
@@ -343,7 +358,7 @@ func TestNoMatchingHandlerNack(t *testing.T) {
 }
 
 func TestMultipleHandlers(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-multi")
@@ -416,7 +431,7 @@ func TestMultipleHandlers(t *testing.T) {
 }
 
 func TestCommandFailureResponseTrue(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-fail-res")
@@ -466,7 +481,7 @@ func TestCommandFailureResponseTrue(t *testing.T) {
 }
 
 func TestCommandFailureResponseFalse(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-fail-nores")
@@ -510,7 +525,7 @@ func TestCommandFailureResponseFalse(t *testing.T) {
 }
 
 func TestResponseIgnoreExitCode(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-ignore")
@@ -571,7 +586,7 @@ func TestResponseIgnoreExitCode(t *testing.T) {
 }
 
 func TestResponseIgnoreExitCodeNonMatch(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-ignore-nomatch")
@@ -622,7 +637,7 @@ func TestResponseIgnoreExitCodeNonMatch(t *testing.T) {
 }
 
 func TestResponseChainDrop(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-chain-drop")
@@ -685,7 +700,7 @@ func TestResponseChainDrop(t *testing.T) {
 
 func TestCircuitBreakerDrop(t *testing.T) {
 	// Use a short visibility timeout so nacked messages are redelivered quickly
-	srv := localserver.NewTestServer(localserver.Config{
+	srv := smqmock.NewTestServer(smqmock.Config{
 		APIKey:            testAPIKey,
 		VisibilityTimeout: 300 * time.Millisecond,
 	})
@@ -756,7 +771,7 @@ func TestCircuitBreakerDrop(t *testing.T) {
 }
 
 func TestCircuitBreakerClearOnSuccess(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{
+	srv := smqmock.NewTestServer(smqmock.Config{
 		APIKey:            testAPIKey,
 		VisibilityTimeout: 300 * time.Millisecond,
 	})
@@ -828,7 +843,7 @@ func TestCircuitBreakerClearOnSuccess(t *testing.T) {
 }
 
 func TestRejectOnFullDrop(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{
+	srv := smqmock.NewTestServer(smqmock.Config{
 		APIKey:            testAPIKey,
 		VisibilityTimeout: 300 * time.Millisecond,
 	})
@@ -891,7 +906,7 @@ func TestRejectOnFullDrop(t *testing.T) {
 }
 
 func TestRejectOnFullNack(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{
+	srv := smqmock.NewTestServer(smqmock.Config{
 		APIKey:            testAPIKey,
 		VisibilityTimeout: 500 * time.Millisecond,
 	})
@@ -956,8 +971,74 @@ func TestRejectOnFullNack(t *testing.T) {
 	}
 }
 
+func TestCoalesceOnFull(t *testing.T) {
+	srv := smqmock.NewTestServer(smqmock.Config{
+		APIKey:            testAPIKey,
+		VisibilityTimeout: 300 * time.Millisecond, // shorter than the command, to exercise redelivery
+	})
+	defer srv.Close()
+
+	reqQueue := uniqueName("req-coalesce")
+	resQueue := uniqueName("res-coalesce")
+	out := filepath.Join(t.TempDir(), "out")
+
+	cfg := newTestSMQConfig(srv.TestURL(), reqQueue, resQueue, []HandlerConfig{
+		{
+			Name:           "slow",
+			Match:          map[string]string{"rabbitmq.routing_key": "slow"},
+			Command:        []string{"sh", "-c", `cat >> "$OUT"; echo >> "$OUT"; sleep 1`},
+			Timeout:        "5s",
+			Blocking:       false,
+			MaxConcurrency: 1,
+			CoalesceOnFull: true,
+			Env:            map[string]string{"OUT": out},
+		},
+	})
+
+	app, err := New(t.Context(), cfg)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	client := newTestSMQClient(t, srv.TestURL())
+
+	// All messages are sent before the app starts so they are received in a row.
+	for _, body := range []string{"first", "second", "third"} {
+		sendTestMessage(t, ctx, client, reqQueue, &mqbridge.Message{
+			Body:    []byte(body),
+			Headers: map[string]string{"rabbitmq.routing_key": "slow"},
+		})
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		app.Run(ctx)
+	}()
+
+	// first (1s) then third (1s).
+	if got, want := waitForFileContent(t, out, "first\nthird\n", 20*time.Second), "first\nthird\n"; got != want {
+		t.Errorf("expected only the first and the latest message to be processed: got %q, want %q", got, want)
+	}
+	cancel()
+	<-done
+
+	res, err := newTestSMQClient(t, srv.TestURL()).ReceiveMessage(t.Context(), message.ReceiveMessageParams{
+		QueueName: message.QueueName(reqQueue),
+	})
+	if err != nil {
+		t.Fatalf("failed to check request queue: %v", err)
+	}
+	if recvOK, ok := res.(*message.ReceiveMessageOK); ok && len(recvOK.Messages) > 0 {
+		t.Errorf("expected request queue to be empty, got %d remaining", len(recvOK.Messages))
+	}
+}
+
 func TestResponseChainAllow(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-chain-allow")

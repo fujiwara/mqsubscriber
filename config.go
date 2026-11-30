@@ -173,6 +173,7 @@ type HandlerConfig struct {
 	Blocking        bool                  `json:"blocking"`
 	MaxConcurrency  int                   `json:"max_concurrency"`
 	RejectOnFull    bool                  `json:"reject_on_full"`
+	CoalesceOnFull  bool                  `json:"coalesce_on_full"`
 	Response        bool                  `json:"response"`
 	ResponseIgnore  *ResponseIgnoreConfig `json:"response_ignore"`
 	CircuitBreaker  *CircuitBreakerConfig `json:"circuit_breaker"`
@@ -452,6 +453,17 @@ func (h *HandlerConfig) validate(index int) error {
 	}
 	if h.RejectOnFull && h.Blocking {
 		return fmt.Errorf("handlers[%d].reject_on_full requires blocking to be false", index)
+	}
+	if h.CoalesceOnFull {
+		if h.Blocking {
+			return fmt.Errorf("handlers[%d].coalesce_on_full requires blocking to be false", index)
+		}
+		if h.RejectOnFull {
+			return fmt.Errorf("handlers[%d].coalesce_on_full and reject_on_full are mutually exclusive", index)
+		}
+		if h.Response {
+			return fmt.Errorf("handlers[%d].coalesce_on_full requires response to be false", index)
+		}
 	}
 	if h.ResponseIgnore != nil && !h.Response {
 		return fmt.Errorf("handlers[%d].response_ignore requires response to be true", index)

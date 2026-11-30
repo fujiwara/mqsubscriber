@@ -117,6 +117,7 @@ type Metrics struct {
 	messagesUnmatched     metric.Int64Counter
 	messagesCircuitBroken metric.Int64Counter
 	messagesRejected      metric.Int64Counter
+	messagesCoalesced     metric.Int64Counter
 	commandDuration       metric.Float64Histogram
 	commandTimeouts       metric.Int64Counter
 }
@@ -173,6 +174,13 @@ func newMetrics() (*Metrics, error) {
 		return nil, fmt.Errorf("failed to create messages.rejected counter: %w", err)
 	}
 
+	coalesced, err := meter.Int64Counter("mqsubscriber.messages.coalesced",
+		metric.WithDescription("Pending messages dropped because a newer message superseded them (coalesce_on_full: true)"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create messages.coalesced counter: %w", err)
+	}
+
 	duration, err := meter.Float64Histogram("mqsubscriber.command.duration",
 		metric.WithDescription("Command execution duration (seconds)"),
 		metric.WithUnit("s"),
@@ -196,6 +204,7 @@ func newMetrics() (*Metrics, error) {
 		messagesUnmatched:     unmatched,
 		messagesCircuitBroken: circuitBroken,
 		messagesRejected:      rejected,
+		messagesCoalesced:     coalesced,
 		commandDuration:       duration,
 		commandTimeouts:       timeouts,
 	}, nil
@@ -213,6 +222,7 @@ func (m *Metrics) initCounters(ctx context.Context, handlers []*Handler) {
 		m.messageErrors.Add(ctx, 0, opts)
 		m.messagesCircuitBroken.Add(ctx, 0, opts)
 		m.messagesRejected.Add(ctx, 0, opts)
+		m.messagesCoalesced.Add(ctx, 0, opts)
 		m.commandTimeouts.Add(ctx, 0, opts)
 	}
 }

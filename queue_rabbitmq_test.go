@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -238,5 +239,77 @@ func TestRabbitMQCommandFailure(t *testing.T) {
 	// Check x-status header (direct, since no reply_to)
 	if received.Headers["rabbitmq.header.x-status"] != "error" {
 		t.Errorf("x-status: expected %q, got headers %v", "error", received.Headers)
+	}
+}
+
+// rabbitMQQueueDepth returns the number of ready messages in the queue.
+func rabbitMQQueueDepth(t *testing.T, url, queue string) int {
+	t.Helper()
+	conn, err := amqp.Dial(url)
+	if err != nil {
+		t.Fatalf("failed to connect: %v", err)
+	}
+	defer conn.Close()
+	ch, err := conn.Channel()
+	if err != nil {
+		t.Fatalf("failed to open channel: %v", err)
+	}
+	defer ch.Close()
+	q, err := ch.QueueDeclarePassive(queue, true, false, false, false, nil)
+	if err != nil {
+		t.Fatalf("failed to inspect queue: %v", err)
+	}
+	return q.Messages
+}
+
+func TestRabbitMQCoalesceOnFull(t *testing.T) {
+	url := requireRabbitMQ(t)
+
+	reqExchange := uniqueName("req-exchange")
+	reqQueue := uniqueName("req-rmq-coalesce")
+	resQueue := uniqueName("res-rmq-coalesce")
+	out := filepath.Join(t.TempDir(), "out")
+
+	cfg := newTestRMQConfig(url, reqQueue, resQueue, reqExchange, []string{"slow"}, []HandlerConfig{
+		{
+			Name:           "slow",
+			Match:          map[string]string{"rabbitmq.routing_key": "slow"},
+			Command:        []string{"sh", "-c", `cat >> "$OUT"; echo >> "$OUT"; sleep 1`},
+			Timeout:        "5s",
+			Blocking:       false,
+			MaxConcurrency: 1,
+			CoalesceOnFull: true,
+			Env:            map[string]string{"OUT": out},
+		},
+	})
+
+	app, err := New(t.Context(), cfg)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+
+	appCtx, appCancel := context.WithCancel(t.Context())
+	defer appCancel()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		app.Run(appCtx)
+	}()
+	time.Sleep(500 * time.Millisecond)
+
+	// All messages arrive while the first one is running.
+	for _, body := range []string{"first", "second", "third"} {
+		publishToRabbitMQ(t, url, reqExchange, "slow", []byte(body), nil)
+	}
+
+	// first (1s) then third (1s).
+	if got, want := waitForFileContent(t, out, "first\nthird\n", 20*time.Second), "first\nthird\n"; got != want {
+		t.Errorf("expected only the first and the latest message to be processed: got %q, want %q", got, want)
+	}
+	appCancel()
+	<-done
+	if n := rabbitMQQueueDepth(t, url, reqQueue); n != 0 {
+		t.Errorf("expected request queue to be empty, got %d remaining", n)
 	}
 }

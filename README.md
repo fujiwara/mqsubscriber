@@ -240,6 +240,7 @@ Only one of `simplemq` or `rabbitmq` can be configured per process.
       blocking: false,       // run in background goroutine
       max_concurrency: 5,    // max concurrent executions (default: 1)
       reject_on_full: false, // optional: when true, reject (no wait) at max_concurrency — disposition follows drop_unmatched
+      coalesce_on_full: false, // optional: when true, keep only the latest message as pending at max_concurrency and run it when a slot is freed
       // response defaults to false (fire-and-forget)
       log_message: "processing notification",  // optional: custom log message per handler
       log_header_fields: ["rabbitmq.routing_key"],  // optional: header keys to include in log
@@ -296,6 +297,12 @@ Example with pattern matching:
 - **blocking: true** — The subscriber waits for the command to complete before processing the next message
 - **blocking: false** — The command runs in a goroutine. The subscriber immediately proceeds to the next message. When `max_concurrency` is reached, the subscriber blocks until a slot is available
 - **reject_on_full: true** (non-blocking only) — Instead of waiting when `max_concurrency` is reached, the message is immediately rejected without invoking the command. Disposition follows the top-level `drop_unmatched`: `drop_unmatched: true` acks (drops) the message; `drop_unmatched: false` nacks it (SimpleMQ: redelivered after visibility timeout; RabbitMQ: nack without requeue). Useful when waiting would build unwanted backpressure on the receive loop
+- **coalesce_on_full: true** (non-blocking, `response: false` only; mutually exclusive with `reject_on_full`) — Instead of waiting when `max_concurrency` is reached, the message is held as the single **pending** message, and the command is invoked for it as soon as a running one finishes. If another message arrives while one is already pending, the older pending message is dropped (acked) and the newer one takes its place. In other words, messages arriving during a run are coalesced into one more run for the latest message. Useful for long-running "sync to the latest state" jobs that must not overlap but must run once more if anything arrived meanwhile
+  - The pending message stays unacked until its own run finishes, so the usual ack/nack rules apply to it. On shutdown the pending message is not started and is left unacked (redelivered later)
+  - SimpleMQ: redeliveries (after the visibility timeout) of the running or pending message are recognized by message ID and do not trigger an extra run
+  - SimpleMQ: a redelivered message that first arrived before the pending one (e.g. its run failed) does not replace the pending message; it is dropped (acked) as superseded. Arrival order is kept in memory only
+  - RabbitMQ: after a reconnect the broker redelivers the running and pending messages, and they are not recognized as redeliveries, so they may run again
+  - RabbitMQ: the prefetch count is increased by two for each `coalesce_on_full` handler so that the pending message and the one superseding it can be received
 
 ### Command Execution
 
@@ -477,6 +484,7 @@ Errors (command failure, publish failure) are recorded on spans with `Error` sta
 | `mqsubscriber.messages.unmatched` | Counter | Messages nacked with no matching handler (`drop_unmatched: false`) | — |
 | `mqsubscriber.messages.circuit_broken` | Counter | Messages dropped by circuit breaker after repeated failures | `handler` |
 | `mqsubscriber.messages.rejected` | Counter | Messages rejected because handler reached `max_concurrency` (`reject_on_full: true`) | `handler` |
+| `mqsubscriber.messages.coalesced` | Counter | Pending messages dropped because a newer message superseded them (`coalesce_on_full: true`) | `handler` |
 | `mqsubscriber.command.duration` | Histogram | Command execution duration (seconds) | `handler` |
 | `mqsubscriber.command.timeouts` | Counter | Command execution timeouts | `handler` |
 | `mqsubscriber.log.messages` | Counter | Number of log messages by level | `level` |
