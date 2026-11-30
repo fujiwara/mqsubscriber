@@ -8,7 +8,7 @@ MQ subscriber daemon that receives messages from SAKURA Cloud SimpleMQ or Rabbit
 # Build
 go build ./cmd/mqsubscriber
 
-# Test (no external services required — uses simplemq-cli/localserver in-process)
+# Test (no external services required — uses sakumock/simplemq in-process)
 go test -v -race ./...
 
 # RabbitMQ integration tests (requires Docker)
@@ -86,7 +86,7 @@ go fmt ./...
 
 ## Testing
 
-- SimpleMQ tests use `github.com/fujiwara/simplemq-cli/localserver` (in-process SimpleMQ mock) — no external services needed
+- SimpleMQ tests use `github.com/sacloud/sakumock/simplemq` (in-process SimpleMQ mock, `NewTestServer`) — no external services needed
 - RabbitMQ integration tests use `testcontainers-go` (Docker required) — gated by `//go:build integration` build tag
 - `TestMain` in `app_test.go` calls `setupOTelProviders` so traces are exported when `OTEL_EXPORTER_OTLP_ENDPOINT` is set during `go test`
 - Use `t.Context()` instead of `context.Background()` in tests
@@ -98,7 +98,7 @@ go fmt ./...
 | `github.com/alecthomas/kong` | CLI parser |
 | `github.com/fujiwara/mqbridge` | Message format (`mqbridge.Message`, marshal/unmarshal, header constants) |
 | `github.com/fujiwara/jsonnet-armed` | Jsonnet config evaluation with built-in functions |
-| `github.com/fujiwara/simplemq-cli` | SimpleMQ local server for testing |
+| `github.com/sacloud/sakumock` | SimpleMQ mock server for testing |
 | `github.com/fujiwara/sloghandler` | Structured log handler (colored text with source) |
 | `github.com/rabbitmq/amqp091-go` | RabbitMQ AMQP client |
 | `github.com/sacloud/simplemq-api-go` | SimpleMQ API client |

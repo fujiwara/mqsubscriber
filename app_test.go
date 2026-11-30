@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/fujiwara/mqbridge"
-	"github.com/fujiwara/simplemq-cli/localserver"
+	smqmock "github.com/sacloud/sakumock/simplemq"
 	"github.com/sacloud/simplemq-api-go/apis/v1/message"
 )
 
@@ -111,7 +111,7 @@ func newTestSMQConfig(apiURL, reqQueue, resQueue string, handlers []HandlerConfi
 }
 
 func TestBlockingHandler(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-blocking")
@@ -175,7 +175,7 @@ func TestBlockingHandler(t *testing.T) {
 }
 
 func TestNonBlockingHandler(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-nonblocking")
@@ -224,7 +224,7 @@ func TestNonBlockingHandler(t *testing.T) {
 }
 
 func TestNoMatchingHandler(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-nomatch")
@@ -283,7 +283,7 @@ func TestNoMatchingHandler(t *testing.T) {
 
 func TestNoMatchingHandlerNack(t *testing.T) {
 	// Use a short visibility timeout so nacked messages become visible again quickly
-	srv := localserver.NewTestServer(localserver.Config{
+	srv := smqmock.NewTestServer(smqmock.Config{
 		APIKey:            testAPIKey,
 		VisibilityTimeout: 500 * time.Millisecond,
 	})
@@ -344,7 +344,7 @@ func TestNoMatchingHandlerNack(t *testing.T) {
 }
 
 func TestMultipleHandlers(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-multi")
@@ -417,7 +417,7 @@ func TestMultipleHandlers(t *testing.T) {
 }
 
 func TestCommandFailureResponseTrue(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-fail-res")
@@ -467,7 +467,7 @@ func TestCommandFailureResponseTrue(t *testing.T) {
 }
 
 func TestCommandFailureResponseFalse(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-fail-nores")
@@ -511,7 +511,7 @@ func TestCommandFailureResponseFalse(t *testing.T) {
 }
 
 func TestResponseIgnoreExitCode(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-ignore")
@@ -572,7 +572,7 @@ func TestResponseIgnoreExitCode(t *testing.T) {
 }
 
 func TestResponseIgnoreExitCodeNonMatch(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-ignore-nomatch")
@@ -623,7 +623,7 @@ func TestResponseIgnoreExitCodeNonMatch(t *testing.T) {
 }
 
 func TestResponseChainDrop(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-chain-drop")
@@ -686,7 +686,7 @@ func TestResponseChainDrop(t *testing.T) {
 
 func TestCircuitBreakerDrop(t *testing.T) {
 	// Use a short visibility timeout so nacked messages are redelivered quickly
-	srv := localserver.NewTestServer(localserver.Config{
+	srv := smqmock.NewTestServer(smqmock.Config{
 		APIKey:            testAPIKey,
 		VisibilityTimeout: 300 * time.Millisecond,
 	})
@@ -757,7 +757,7 @@ func TestCircuitBreakerDrop(t *testing.T) {
 }
 
 func TestCircuitBreakerClearOnSuccess(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{
+	srv := smqmock.NewTestServer(smqmock.Config{
 		APIKey:            testAPIKey,
 		VisibilityTimeout: 300 * time.Millisecond,
 	})
@@ -829,7 +829,7 @@ func TestCircuitBreakerClearOnSuccess(t *testing.T) {
 }
 
 func TestRejectOnFullDrop(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{
+	srv := smqmock.NewTestServer(smqmock.Config{
 		APIKey:            testAPIKey,
 		VisibilityTimeout: 300 * time.Millisecond,
 	})
@@ -892,7 +892,7 @@ func TestRejectOnFullDrop(t *testing.T) {
 }
 
 func TestRejectOnFullNack(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{
+	srv := smqmock.NewTestServer(smqmock.Config{
 		APIKey:            testAPIKey,
 		VisibilityTimeout: 500 * time.Millisecond,
 	})
@@ -958,7 +958,7 @@ func TestRejectOnFullNack(t *testing.T) {
 }
 
 func TestCoalesceOnFull(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{
+	srv := smqmock.NewTestServer(smqmock.Config{
 		APIKey:            testAPIKey,
 		VisibilityTimeout: 300 * time.Millisecond, // shorter than the command, to exercise redelivery
 	})
@@ -1030,7 +1030,7 @@ func TestCoalesceOnFull(t *testing.T) {
 }
 
 func TestResponseChainAllow(t *testing.T) {
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	reqQueue := uniqueName("req-chain-allow")
