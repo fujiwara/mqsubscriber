@@ -76,8 +76,8 @@ func TestCoalescerRedelivery(t *testing.T) {
 	// Redelivery of the pending message replaces it without superseding.
 	c.offer(newTestCoalesceItem(t, "2"))
 	fresh := newTestCoalesceItem(t, "2")
-	if res, superseded := c.offer(fresh); res != coalesceHeld || superseded != nil {
-		t.Fatalf("expected coalesceHeld without superseded, got %v %v", res, superseded)
+	if res, dropped := c.offer(fresh); res != coalesceRefreshed || dropped != nil {
+		t.Fatalf("expected coalesceRefreshed without dropped, got %v %v", res, dropped)
 	}
 	if nxt, _ := c.next(running, false); nxt != fresh {
 		t.Fatalf("expected the fresh copy to run next, got %v", nxt)
@@ -123,5 +123,27 @@ func TestTotalMaxConcurrencyCoalesce(t *testing.T) {
 	}}
 	if got := totalMaxConcurrency(cfg); got != 5 {
 		t.Errorf("expected prefetch 5, got %d", got)
+	}
+}
+
+func TestCoalescerStaleRedeliveryDoesNotSupersede(t *testing.T) {
+	c := newCoalescer(1)
+	// "a" ran and failed: it is left unacked and will be redelivered later.
+	a := newTestCoalesceItem(t, "a")
+	c.offer(a)
+	c.next(a, false)
+
+	running := newTestCoalesceItem(t, "c")
+	latest := newTestCoalesceItem(t, "d")
+	c.offer(running)
+	c.offer(latest)
+
+	// The redelivered "a" is older than the pending "d": it is dropped.
+	redelivered := newTestCoalesceItem(t, "a")
+	if res, dropped := c.offer(redelivered); res != coalesceStale || dropped != redelivered {
+		t.Fatalf("expected coalesceStale dropping the redelivery, got %v %v", res, dropped)
+	}
+	if nxt, _ := c.next(running, false); nxt != latest {
+		t.Fatalf("expected the latest message to run next, got %v", nxt)
 	}
 }

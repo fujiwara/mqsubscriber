@@ -83,6 +83,20 @@ func receiveTestMessage(t *testing.T, ctx context.Context, client *message.Clien
 	return nil
 }
 
+// waitForFileContent polls the file until its content is at least as long as
+// want or the timeout expires, and returns the content read last.
+func waitForFileContent(t *testing.T, path, want string, timeout time.Duration) string {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		got, _ := os.ReadFile(path)
+		if len(got) >= len(want) || time.Now().After(deadline) {
+			return string(got)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 func uniqueName(prefix string) string {
 	return fmt.Sprintf("%s-%d", prefix, time.Now().UnixNano())
 }
@@ -986,7 +1000,7 @@ func TestCoalesceOnFull(t *testing.T) {
 		t.Fatalf("New failed: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 
 	client := newTestSMQClient(t, srv.TestURL())
@@ -1005,18 +1019,12 @@ func TestCoalesceOnFull(t *testing.T) {
 		app.Run(ctx)
 	}()
 
-	// first (1s) then third (1s), plus margin.
-	time.Sleep(3 * time.Second)
-	cancel()
-	<-done
-
-	got, err := os.ReadFile(out)
-	if err != nil {
-		t.Fatalf("failed to read output: %v", err)
-	}
-	if want := "first\nthird\n"; string(got) != want {
+	// first (1s) then third (1s).
+	if got, want := waitForFileContent(t, out, "first\nthird\n", 20*time.Second), "first\nthird\n"; got != want {
 		t.Errorf("expected only the first and the latest message to be processed: got %q, want %q", got, want)
 	}
+	cancel()
+	<-done
 
 	res, err := newTestSMQClient(t, srv.TestURL()).ReceiveMessage(t.Context(), message.ReceiveMessageParams{
 		QueueName: message.QueueName(reqQueue),

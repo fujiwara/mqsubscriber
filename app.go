@@ -280,7 +280,8 @@ func (a *App) poll(ctx context.Context) (int, error) {
 // dispatchCoalesced dispatches a message to a coalesce_on_full handler.
 // If a slot is free the message is processed in a goroutine. Otherwise it is
 // held (unacked) as the single pending message, superseding (acking) any older
-// pending one; the goroutine that frees a slot processes it next.
+// pending one; the goroutine that frees a slot processes it next. A redelivered
+// message older than the pending one is acked instead of replacing it.
 // ctx is the cancellable context used to detect shutdown.
 func (a *App) dispatchCoalesced(ctx, msgCtx context.Context, handler *Handler, qmsg *QueueMessage) {
 	item := &coalesceItem{ctx: msgCtx, qmsg: qmsg}
@@ -290,18 +291,22 @@ func (a *App) dispatchCoalesced(ctx, msgCtx context.Context, handler *Handler, q
 		// not redelivered while the channel is alive, so they are not used.
 		item.key = qmsg.ID
 	}
-	res, superseded := handler.coalescer.offer(item)
+	res, dropped := handler.coalescer.offer(item)
+	if dropped != nil {
+		handler.logger.InfoContext(dropped.ctx, "message superseded by a newer one, dropping")
+		a.metrics.messagesCoalesced.Add(dropped.ctx, 1, metric.WithAttributeSet(handler.attrs))
+		a.ackMessage(dropped.ctx, dropped.qmsg)
+	}
 	switch res {
 	case coalesceDuplicate:
 		handler.logger.DebugContext(msgCtx, "message is already being processed, ignoring redelivery")
+	case coalesceRefreshed:
+		handler.logger.DebugContext(msgCtx, "pending message redelivered, still pending")
+	case coalesceStale:
+		// Disposed of above.
 	case coalesceHeld:
 		handler.logger.InfoContext(msgCtx, "handler at max_concurrency, holding message as pending",
 			"max_concurrency", handler.maxConcurrency)
-		if superseded != nil {
-			handler.logger.InfoContext(superseded.ctx, "pending message superseded by a newer one, dropping")
-			a.metrics.messagesCoalesced.Add(superseded.ctx, 1, metric.WithAttributeSet(handler.attrs))
-			a.ackMessage(superseded.ctx, superseded.qmsg)
-		}
 	case coalesceStart:
 		a.wg.Go(func() {
 			for cur := item; cur != nil; {

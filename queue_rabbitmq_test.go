@@ -303,18 +303,12 @@ func TestRabbitMQCoalesceOnFull(t *testing.T) {
 		publishToRabbitMQ(t, url, reqExchange, "slow", []byte(body), nil)
 	}
 
-	// first (1s) then third (1s), plus margin.
-	time.Sleep(3 * time.Second)
-	appCancel()
-	<-done
-
-	got, err := os.ReadFile(out)
-	if err != nil {
-		t.Fatalf("failed to read output: %v", err)
-	}
-	if want := "first\nthird\n"; string(got) != want {
+	// first (1s) then third (1s).
+	if got, want := waitForFileContent(t, out, "first\nthird\n", 20*time.Second), "first\nthird\n"; got != want {
 		t.Errorf("expected only the first and the latest message to be processed: got %q, want %q", got, want)
 	}
+	appCancel()
+	<-done
 	if n := rabbitMQQueueDepth(t, url, reqQueue); n != 0 {
 		t.Errorf("expected request queue to be empty, got %d remaining", n)
 	}

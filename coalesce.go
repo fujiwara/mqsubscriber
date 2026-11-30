@@ -3,7 +3,13 @@ package subscriber
 import (
 	"context"
 	"sync"
+
+	lru "github.com/hashicorp/golang-lru/v2"
 )
+
+// coalesceMaxSeenKeys caps the number of message keys whose arrival order is
+// remembered per handler.
+const coalesceMaxSeenKeys = 1024
 
 // coalesceItem is a message tracked by a coalescer, with the context to process it in.
 type coalesceItem struct {
@@ -12,6 +18,9 @@ type coalesceItem struct {
 	// key identifies the message across redeliveries. Empty when the backend
 	// has no such identifier; redeliveries are then not detected.
 	key string
+	// seq is the arrival order assigned by the coalescer. A redelivered
+	// message keeps the seq of its first arrival.
+	seq uint64
 }
 
 type coalesceResult int
@@ -22,6 +31,12 @@ const (
 	coalesceStart coalesceResult = iota
 	// coalesceHeld means all slots are busy and the item is now the pending one.
 	coalesceHeld
+	// coalesceRefreshed means the item is a redelivery of the pending message
+	// and replaced it; nothing else changed.
+	coalesceRefreshed
+	// coalesceStale means the item is a redelivery of a message older than the
+	// pending one; it is returned as dropped and the pending one is kept.
+	coalesceStale
 	// coalesceDuplicate means the same message is already being processed
 	// (redelivery of an in-flight message); the caller must ignore it.
 	coalesceDuplicate
@@ -36,24 +51,44 @@ type coalescer struct {
 	running  int
 	inflight map[string]int // keys of items being processed (empty keys are not tracked)
 	pending  *coalesceItem
+	lastSeq  uint64
+	seen     *lru.Cache[string, uint64] // key -> seq of its first arrival
 }
 
 func newCoalescer(maxConcurrency int) *coalescer {
+	seen, _ := lru.New[string, uint64](coalesceMaxSeenKeys) // errors only on size <= 0
 	return &coalescer{
 		max:      maxConcurrency,
 		inflight: make(map[string]int),
+		seen:     seen,
+	}
+}
+
+// assignSeqLocked sets item.seq to the arrival order of its first delivery.
+func (c *coalescer) assignSeqLocked(item *coalesceItem) {
+	if item.key != "" {
+		if seq, ok := c.seen.Get(item.key); ok {
+			item.seq = seq
+			return
+		}
+	}
+	c.lastSeq++
+	item.seq = c.lastSeq
+	if item.key != "" {
+		c.seen.Add(item.key, item.seq)
 	}
 }
 
 // offer hands a newly received message to the coalescer.
-// When the result is coalesceHeld, superseded is the previously pending item
-// that was replaced (nil if there was none, or if item is a redelivery of the
-// pending message itself). The caller must dispose of the superseded item.
-func (c *coalescer) offer(item *coalesceItem) (res coalesceResult, superseded *coalesceItem) {
+// dropped is the item that lost against a newer one and must be disposed of
+// by the caller: the previously pending item when the result is coalesceHeld
+// (nil if there was none), or item itself when the result is coalesceStale.
+func (c *coalescer) offer(item *coalesceItem) (res coalesceResult, dropped *coalesceItem) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	id := item.key
+	c.assignSeqLocked(item)
 	if id != "" && c.inflight[id] > 0 {
 		return coalesceDuplicate, nil
 	}
@@ -65,11 +100,16 @@ func (c *coalescer) offer(item *coalesceItem) (res coalesceResult, superseded *c
 	if c.pending != nil && id != "" && c.pending.key == id {
 		// Redelivery of the pending message: keep the fresh copy.
 		c.pending = item
-		return coalesceHeld, nil
+		return coalesceRefreshed, nil
 	}
-	superseded = c.pending
+	if c.pending != nil && item.seq < c.pending.seq {
+		// Redelivery of a message that arrived before the pending one
+		// (e.g. its run failed): it must not replace the newer one.
+		return coalesceStale, item
+	}
+	dropped = c.pending
 	c.pending = item
-	return coalesceHeld, superseded
+	return coalesceHeld, dropped
 }
 
 // next reports that processing of finished has completed. If a pending item
