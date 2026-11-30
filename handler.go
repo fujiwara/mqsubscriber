@@ -47,6 +47,7 @@ type Handler struct {
 	maxConcurrency  int
 	rejectOnFull    bool          // when true, reject (no wait) if max_concurrency is reached
 	sem             chan struct{} // semaphore for non-blocking concurrency control
+	coalescer       *coalescer    // set when coalesce_on_full is enabled (used instead of sem)
 	logger          *slog.Logger
 	metrics         *Metrics
 	attrs           attribute.Set
@@ -79,7 +80,11 @@ func NewHandler(cfg HandlerConfig, logger *slog.Logger, m *Metrics) (*Handler, e
 			attribute.String("handler", cfg.Name),
 		),
 	}
-	if !h.blocking {
+	switch {
+	case h.blocking:
+	case cfg.CoalesceOnFull:
+		h.coalescer = newCoalescer(h.maxConcurrency)
+	default:
 		h.sem = make(chan struct{}, h.maxConcurrency)
 	}
 	if cfg.CircuitBreaker != nil {

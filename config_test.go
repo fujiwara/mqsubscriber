@@ -259,6 +259,40 @@ func TestValidateConfig(t *testing.T) {
 			}`,
 			wantErr: true,
 		},
+		// coalesce_on_full
+		{
+			name: "coalesce_on_full with non-blocking handler",
+			json: `{
+				"request": {"queue": "q", "api_key": "k"},
+				"handlers": [{"name": "h", "match": {"k": "v"}, "command": ["echo"], "coalesce_on_full": true}]
+			}`,
+			wantErr: false,
+		},
+		{
+			name: "coalesce_on_full with blocking handler",
+			json: `{
+				"request": {"queue": "q", "api_key": "k"},
+				"handlers": [{"name": "h", "match": {"k": "v"}, "command": ["echo"], "blocking": true, "coalesce_on_full": true}]
+			}`,
+			wantErr: true,
+		},
+		{
+			name: "coalesce_on_full with reject_on_full",
+			json: `{
+				"request": {"queue": "q", "api_key": "k"},
+				"handlers": [{"name": "h", "match": {"k": "v"}, "command": ["echo"], "reject_on_full": true, "coalesce_on_full": true}]
+			}`,
+			wantErr: true,
+		},
+		{
+			name: "coalesce_on_full with response mode",
+			json: `{
+				"request": {"queue": "q", "api_key": "k"},
+				"response": {"queue": "q", "api_key": "k"},
+				"handlers": [{"name": "h", "match": {"k": "v"}, "command": ["echo"], "response": true, "coalesce_on_full": true}]
+			}`,
+			wantErr: true,
+		},
 		// Unknown fields rejected per backend
 		{
 			name: "simplemq request with rabbitmq field",

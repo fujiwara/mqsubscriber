@@ -9,13 +9,13 @@ import (
 	"time"
 
 	"github.com/fujiwara/mqbridge"
-	"github.com/fujiwara/simplemq-cli/localserver"
+	smqmock "github.com/sacloud/sakumock/simplemq"
 	retry "github.com/shogo82148/go-retry/v2"
 )
 
 func TestPublishCmd(t *testing.T) {
 	ctx := t.Context()
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	requestQueue := uniqueName("pub-basic")
@@ -62,7 +62,7 @@ func TestPublishCmd(t *testing.T) {
 
 func TestPublishCmdBodyFile(t *testing.T) {
 	ctx := t.Context()
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	requestQueue := uniqueName("pub-bodyfile")
@@ -117,7 +117,7 @@ func TestPublishCmdBodyFile(t *testing.T) {
 
 func TestPublishCmdResponse(t *testing.T) {
 	ctx := t.Context()
-	srv := localserver.NewTestServer(localserver.Config{APIKey: testAPIKey})
+	srv := smqmock.NewTestServer(smqmock.Config{APIKey: testAPIKey})
 	defer srv.Close()
 
 	requestQueue := uniqueName("pub-req")

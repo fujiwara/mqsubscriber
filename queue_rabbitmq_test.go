@@ -262,6 +262,58 @@ func rabbitMQQueueDepth(t *testing.T, url, queue string) int {
 	return q.Messages
 }
 
+func TestRabbitMQCoalesceOnFull(t *testing.T) {
+	url := requireRabbitMQ(t)
+
+	reqExchange := uniqueName("req-exchange")
+	reqQueue := uniqueName("req-rmq-coalesce")
+	resQueue := uniqueName("res-rmq-coalesce")
+	out := filepath.Join(t.TempDir(), "out")
+
+	cfg := newTestRMQConfig(url, reqQueue, resQueue, reqExchange, []string{"slow"}, []HandlerConfig{
+		{
+			Name:           "slow",
+			Match:          map[string]string{"rabbitmq.routing_key": "slow"},
+			Command:        []string{"sh", "-c", `cat >> "$OUT"; echo >> "$OUT"; sleep 1`},
+			Timeout:        "5s",
+			Blocking:       false,
+			MaxConcurrency: 1,
+			CoalesceOnFull: true,
+			Env:            map[string]string{"OUT": out},
+		},
+	})
+
+	app, err := New(t.Context(), cfg)
+	if err != nil {
+		t.Fatalf("New failed: %v", err)
+	}
+
+	appCtx, appCancel := context.WithCancel(t.Context())
+	defer appCancel()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		app.Run(appCtx)
+	}()
+	time.Sleep(500 * time.Millisecond)
+
+	// All messages arrive while the first one is running.
+	for _, body := range []string{"first", "second", "third"} {
+		publishToRabbitMQ(t, url, reqExchange, "slow", []byte(body), nil)
+	}
+
+	// first (1s) then third (1s).
+	if got, want := waitForFileContent(t, out, "first\nthird\n", 20*time.Second), "first\nthird\n"; got != want {
+		t.Errorf("expected only the first and the latest message to be processed: got %q, want %q", got, want)
+	}
+	appCancel()
+	<-done
+	if n := rabbitMQQueueDepth(t, url, reqQueue); n != 0 {
+		t.Errorf("expected request queue to be empty, got %d remaining", n)
+	}
+}
+
 func TestRabbitMQRejectOnFull(t *testing.T) {
 	url := requireRabbitMQ(t)
 
@@ -304,6 +356,8 @@ func TestRabbitMQRejectOnFull(t *testing.T) {
 		publishToRabbitMQ(t, url, reqExchange, "slow", []byte(body), nil)
 	}
 
+	waitForFileContent(t, out, "first\n", 20*time.Second)
+	// Leave time for a wrongly queued message to start after first finishes.
 	time.Sleep(2 * time.Second)
 	appCancel()
 	<-done
