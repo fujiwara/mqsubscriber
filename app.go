@@ -101,11 +101,16 @@ func newQueueClients(cfg *Config) (reqQueue QueueClient, resQueue QueueClient, e
 }
 
 // totalMaxConcurrency returns the sum of max_concurrency across all handlers,
-// used as the RabbitMQ prefetch count.
+// used as the RabbitMQ prefetch count. Handlers with reject_on_full count one
+// more: with all slots busy (unacked), the broker must still be able to
+// deliver the next message so that it can be rejected.
 func totalMaxConcurrency(cfg *Config) int {
 	total := 0
 	for _, h := range cfg.Handlers {
 		total += h.GetMaxConcurrency()
+		if h.RejectOnFull {
+			total++
+		}
 	}
 	return total
 }

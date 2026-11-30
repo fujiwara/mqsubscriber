@@ -295,7 +295,7 @@ Example with pattern matching:
 
 - **blocking: true** — The subscriber waits for the command to complete before processing the next message
 - **blocking: false** — The command runs in a goroutine. The subscriber immediately proceeds to the next message. When `max_concurrency` is reached, the subscriber blocks until a slot is available
-- **reject_on_full: true** (non-blocking only) — Instead of waiting when `max_concurrency` is reached, the message is immediately rejected without invoking the command. Disposition follows the top-level `drop_unmatched`: `drop_unmatched: true` acks (drops) the message; `drop_unmatched: false` nacks it (SimpleMQ: redelivered after visibility timeout; RabbitMQ: nack without requeue). Useful when waiting would build unwanted backpressure on the receive loop
+- **reject_on_full: true** (non-blocking only) — Instead of waiting when `max_concurrency` is reached, the message is immediately rejected without invoking the command. Disposition follows the top-level `drop_unmatched`: `drop_unmatched: true` acks (drops) the message; `drop_unmatched: false` nacks it (SimpleMQ: redelivered after visibility timeout; RabbitMQ: nack without requeue). Useful when waiting would build unwanted backpressure on the receive loop. RabbitMQ: the prefetch count is increased by one for each `reject_on_full` handler so that the message to reject can be received while all slots are busy
 
 ### Command Execution
 
