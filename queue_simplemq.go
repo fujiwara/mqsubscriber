@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/fujiwara/mqbridge"
-	simplemq "github.com/sacloud/simplemq-api-go"
-	"github.com/sacloud/simplemq-api-go/apis/v1/message"
+	"github.com/sacloud/sacloud-sdk-go/api/simplemq"
+	"github.com/sacloud/sacloud-sdk-go/api/simplemq/apis/v1/message"
 )
 
 // apiKeySource implements message.SecuritySource.
