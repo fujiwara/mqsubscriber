@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.8.0](https://github.com/fujiwara/mqsubscriber/compare/v0.7.7...v0.8.0) - 2026-12-01
+
+- Rename CLAUDE.md to AGENTS.md by @fujiwara in https://github.com/fujiwara/mqsubscriber/pull/73
+- Add coalesce_on_full handler option by @fujiwara in https://github.com/fujiwara/mqsubscriber/pull/75
+- Fix reject_on_full never rejecting on RabbitMQ by @fujiwara in https://github.com/fujiwara/mqsubscriber/pull/76
+- Update dependencies by @fujiwara in https://github.com/fujiwara/mqsubscriber/pull/77
+
 ## [v0.7.7](https://github.com/fujiwara/mqsubscriber/compare/v0.7.6...v0.7.7) - 2026-05-06
 - Add reject_on_full handler option by @fujiwara in https://github.com/fujiwara/mqsubscriber/pull/65
 
